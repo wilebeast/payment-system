@@ -9,7 +9,7 @@ import (
 )
 
 type PaymentService struct {
-	Store        *repository.Store
+	Store        repository.TransactionalStore
 	Outbox       OutboxService
 	Audit        AuditService
 	Channel      ChannelAdapter
@@ -35,7 +35,7 @@ type CreatePaymentRequest struct {
 
 type CreatePaymentResponse struct {
 	PayOrder          *domain.PayOrder `json:"pay_order"`
-	ChannelPayPayload map[string]any    `json:"channel_pay_payload"`
+	ChannelPayPayload map[string]any   `json:"channel_pay_payload"`
 }
 
 func (s PaymentService) CreateBusinessOrder(ctx context.Context, req CreateBusinessOrderRequest) (*domain.BusinessOrder, error) {
@@ -49,12 +49,15 @@ func (s PaymentService) CreateBusinessOrder(ctx context.Context, req CreateBusin
 			order = &cp
 			return nil
 		}
+		amount, err := domain.NewMoneyFromMinorUnits(req.Amount, req.Currency)
+		if err != nil {
+			return err
+		}
 		now := time.Now().UTC()
 		created := &domain.BusinessOrder{
 			BusinessOrderNo: req.BusinessOrderNo,
 			MerchantID:      req.MerchantID,
-			Amount:          req.Amount,
-			Currency:        req.Currency,
+			Amount:          amount,
 			Status:          domain.BusinessOrderCreated,
 			CreatedAt:       now,
 			UpdatedAt:       now,
@@ -78,24 +81,35 @@ func (s PaymentService) CreatePayment(ctx context.Context, req CreatePaymentRequ
 		if biz.Status == domain.BusinessOrderPaid {
 			return domain.NewError("BUSINESS_ORDER_ALREADY_PAID", "business order already paid")
 		}
-		if req.Amount != biz.Amount {
+		payAmount, err := domain.NewMoneyFromMinorUnits(req.Amount, req.Currency)
+		if err != nil {
+			return err
+		}
+		amountCmp, err := payAmount.Cmp(biz.Amount)
+		if err != nil {
+			return domain.NewError("PAY_AMOUNT_MISMATCH", "payment amount must match business order amount")
+		}
+		if amountCmp != 0 {
 			return domain.NewError("PAY_AMOUNT_MISMATCH", "payment amount must match business order amount")
 		}
 		now := time.Now().UTC()
 		if req.ExpireAt.IsZero() {
 			req.ExpireAt = now.Add(15 * time.Minute)
 		}
+		zero := domain.MustZeroMoney(payAmount.Currency())
 		pay := &domain.PayOrder{
 			PayOrderNo:            domain.NewID("PAY"),
 			BusinessOrderNo:       req.BusinessOrderNo,
 			MerchantID:            req.MerchantID,
-			PayAmount:             req.Amount,
-			Currency:              req.Currency,
+			PayAmount:             payAmount,
+			PaidAmount:            zero,
+			AvailableRefundAmount: zero,
+			RefundFrozenAmount:    zero,
+			RefundedAmount:        zero,
 			Channel:               req.Channel,
 			PayStatus:             domain.PayProcessing,
 			ControlStatus:         domain.ControlNone,
 			ExceptionStatus:       domain.ExceptionNone,
-			AvailableRefundAmount: 0,
 			ExpireAt:              req.ExpireAt,
 			Version:               1,
 			CreatedAt:             now,
@@ -134,7 +148,14 @@ func (s PaymentService) MarkPaymentSuccess(ctx context.Context, payOrderNo, sour
 		now := time.Now().UTC()
 		pay.PayStatus = domain.PaySuccess
 		pay.PaidAmount = pay.PayAmount
-		pay.AvailableRefundAmount = pay.PayAmount - pay.RefundedAmount - pay.RefundFrozenAmount
+		usedRefundAmount, err := pay.RefundedAmount.Add(pay.RefundFrozenAmount)
+		if err != nil {
+			return err
+		}
+		pay.AvailableRefundAmount, err = pay.PayAmount.Sub(usedRefundAmount)
+		if err != nil {
+			return err
+		}
 		pay.PaidAt = &now
 		pay.Version++
 		pay.UpdatedAt = now
@@ -149,9 +170,9 @@ func (s PaymentService) MarkPaymentSuccess(ctx context.Context, payOrderNo, sour
 			s.Compensation.CreateTask(tx, "TRIGGER_REFUND", "PAY_ORDER", pay.PayOrderNo, map[string]any{"reason": "business not fulfillable"})
 		}
 
-		_, err := s.Ledger.PostDoubleEntry(tx, "PAY_ORDER", pay.PayOrderNo, []LedgerEntry{
-			{AccountNo: "user:" + pay.BusinessOrderNo, Direction: "DEBIT", Amount: pay.PayAmount},
-			{AccountNo: "merchant_pending:" + pay.MerchantID, Direction: "CREDIT", Amount: pay.PayAmount},
+		_, err = s.Ledger.PostDoubleEntry(tx, "PAY_ORDER", pay.PayOrderNo, []LedgerEntry{
+			{AccountNo: "user:" + pay.BusinessOrderNo, Direction: "DEBIT", Amount: pay.PayAmount.MinorUnits()},
+			{AccountNo: "merchant_pending:" + pay.MerchantID, Direction: "CREDIT", Amount: pay.PayAmount.MinorUnits()},
 		})
 		if err != nil {
 			return err

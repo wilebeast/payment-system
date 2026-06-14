@@ -44,7 +44,7 @@ func TestPaymentSuccessIsIdempotentAndLedgerIsAppendOnly(t *testing.T) {
 	err = app.Store.View(ctx, func(tx *repository.Tx) error {
 		ledgerCount = len(tx.State.SettlementDetails)
 		pay := tx.State.PayOrders[payment.PayOrder.PayOrderNo]
-		if pay.PaidAmount != 10000 || pay.AvailableRefundAmount != 10000 {
+		if pay.PaidAmount.MinorUnits() != 10000 || pay.AvailableRefundAmount.MinorUnits() != 10000 {
 			t.Fatalf("unexpected payment amounts: %+v", pay)
 		}
 		return nil
@@ -93,7 +93,7 @@ func TestRefundFreezesAmountAndPreventsOverRefund(t *testing.T) {
 
 	err = app.Store.View(ctx, func(tx *repository.Tx) error {
 		pay := tx.State.PayOrders[payOrderNo]
-		if pay.AvailableRefundAmount != 7000 || pay.RefundFrozenAmount != 3000 || pay.RefundedAmount != 0 {
+		if pay.AvailableRefundAmount.MinorUnits() != 7000 || pay.RefundFrozenAmount.MinorUnits() != 3000 || pay.RefundedAmount.MinorUnits() != 0 {
 			t.Fatalf("unexpected refund amounts before success: %+v", pay)
 		}
 		return nil
@@ -107,7 +107,7 @@ func TestRefundFreezesAmountAndPreventsOverRefund(t *testing.T) {
 	}
 	err = app.Store.View(ctx, func(tx *repository.Tx) error {
 		pay := tx.State.PayOrders[payOrderNo]
-		if pay.AvailableRefundAmount != 7000 || pay.RefundFrozenAmount != 0 || pay.RefundedAmount != 3000 {
+		if pay.AvailableRefundAmount.MinorUnits() != 7000 || pay.RefundFrozenAmount.MinorUnits() != 0 || pay.RefundedAmount.MinorUnits() != 3000 {
 			t.Fatalf("unexpected refund amounts after success: %+v", pay)
 		}
 		return nil

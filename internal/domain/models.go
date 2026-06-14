@@ -5,8 +5,7 @@ import "time"
 type BusinessOrder struct {
 	BusinessOrderNo string              `json:"business_order_no"`
 	MerchantID      string              `json:"merchant_id"`
-	Amount          int64               `json:"amount"`
-	Currency        string              `json:"currency"`
+	Amount          Money               `json:"amount"`
 	Status          BusinessOrderStatus `json:"status"`
 	PaidPayOrderNo  string              `json:"paid_pay_order_no,omitempty"`
 	CreatedAt       time.Time           `json:"created_at"`
@@ -17,12 +16,11 @@ type PayOrder struct {
 	PayOrderNo            string          `json:"pay_order_no"`
 	BusinessOrderNo       string          `json:"business_order_no"`
 	MerchantID            string          `json:"merchant_id"`
-	PayAmount             int64           `json:"pay_amount"`
-	PaidAmount            int64           `json:"paid_amount"`
-	AvailableRefundAmount int64           `json:"available_refund_amount"`
-	RefundFrozenAmount    int64           `json:"refund_frozen_amount"`
-	RefundedAmount        int64           `json:"refunded_amount"`
-	Currency              string          `json:"currency"`
+	PayAmount             Money           `json:"pay_amount"`
+	PaidAmount            Money           `json:"paid_amount"`
+	AvailableRefundAmount Money           `json:"available_refund_amount"`
+	RefundFrozenAmount    Money           `json:"refund_frozen_amount"`
+	RefundedAmount        Money           `json:"refunded_amount"`
 	Channel               string          `json:"channel"`
 	ChannelOrderNo        string          `json:"channel_order_no,omitempty"`
 	PayStatus             PayStatus       `json:"pay_status"`
@@ -36,17 +34,17 @@ type PayOrder struct {
 }
 
 type RefundOrder struct {
-	RefundOrderNo  string       `json:"refund_order_no"`
-	PayOrderNo     string       `json:"pay_order_no"`
-	RefundRequestNo string      `json:"refund_request_no"`
-	RefundAmount   int64        `json:"refund_amount"`
-	RefundStatus   RefundStatus `json:"refund_status"`
-	ChannelRefundNo string      `json:"channel_refund_no,omitempty"`
-	Reason         string       `json:"reason,omitempty"`
-	Version        int64         `json:"version"`
-	CreatedAt      time.Time    `json:"created_at"`
-	UpdatedAt      time.Time    `json:"updated_at"`
-	SuccessAt      *time.Time   `json:"success_at,omitempty"`
+	RefundOrderNo   string       `json:"refund_order_no"`
+	PayOrderNo      string       `json:"pay_order_no"`
+	RefundRequestNo string       `json:"refund_request_no"`
+	RefundAmount    Money        `json:"refund_amount"`
+	RefundStatus    RefundStatus `json:"refund_status"`
+	ChannelRefundNo string       `json:"channel_refund_no,omitempty"`
+	Reason          string       `json:"reason,omitempty"`
+	Version         int64        `json:"version"`
+	CreatedAt       time.Time    `json:"created_at"`
+	UpdatedAt       time.Time    `json:"updated_at"`
+	SuccessAt       *time.Time   `json:"success_at,omitempty"`
 }
 
 type StateLog struct {
@@ -61,7 +59,7 @@ type StateLog struct {
 type ChannelPayment struct {
 	ChannelOrderNo string    `json:"channel_order_no"`
 	PayOrderNo     string    `json:"pay_order_no"`
-	Amount         int64     `json:"amount"`
+	Amount         Money     `json:"amount"`
 	Status         string    `json:"status"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
@@ -70,7 +68,7 @@ type ChannelPayment struct {
 type ChannelRefund struct {
 	ChannelRefundNo string    `json:"channel_refund_no"`
 	RefundOrderNo   string    `json:"refund_order_no"`
-	Amount          int64     `json:"amount"`
+	Amount          Money     `json:"amount"`
 	Status          string    `json:"status"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
@@ -78,17 +76,17 @@ type ChannelRefund struct {
 
 type OutboxEvent struct {
 	EventID       string       `json:"event_id"`
-	AggregateType string      `json:"aggregate_type"`
-	AggregateID   string      `json:"aggregate_id"`
-	EventType      string      `json:"event_type"`
-	Topic          string      `json:"topic"`
-	PartitionKey   string      `json:"partition_key"`
-	Payload        any         `json:"payload"`
-	Status         OutboxStatus `json:"status"`
-	RetryCount     int         `json:"retry_count"`
-	NextRetryAt    time.Time   `json:"next_retry_at"`
-	CreatedAt      time.Time   `json:"created_at"`
-	UpdatedAt      time.Time   `json:"updated_at"`
+	AggregateType string       `json:"aggregate_type"`
+	AggregateID   string       `json:"aggregate_id"`
+	EventType     string       `json:"event_type"`
+	Topic         string       `json:"topic"`
+	PartitionKey  string       `json:"partition_key"`
+	Payload       any          `json:"payload"`
+	Status        OutboxStatus `json:"status"`
+	RetryCount    int          `json:"retry_count"`
+	NextRetryAt   time.Time    `json:"next_retry_at"`
+	CreatedAt     time.Time    `json:"created_at"`
+	UpdatedAt     time.Time    `json:"updated_at"`
 }
 
 type CompensationTask struct {

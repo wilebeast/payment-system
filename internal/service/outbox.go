@@ -30,24 +30,59 @@ func (s OutboxService) Add(tx *repository.Tx, aggregateType, aggregateID, eventT
 }
 
 type OutboxRelay struct {
-	Store *repository.Store
+	Store     repository.TransactionalStore
+	Publisher EventPublisher
+}
+
+type EventPublisher interface {
+	Publish(ctx context.Context, event domain.OutboxEvent) error
 }
 
 func (r OutboxRelay) Relay(ctx context.Context, limit int) ([]domain.OutboxEvent, error) {
-	var sent []domain.OutboxEvent
-	err := r.Store.Update(ctx, func(tx *repository.Tx) error {
+	var candidates []domain.OutboxEvent
+	if err := r.Store.View(ctx, func(tx *repository.Tx) error {
 		for _, event := range tx.State.OutboxEvents {
-			if len(sent) >= limit {
+			if len(candidates) >= limit {
 				break
 			}
 			if event.Status != domain.OutboxNew && event.Status != domain.OutboxFailed {
 				continue
 			}
+			candidates = append(candidates, *event)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	var sent []domain.OutboxEvent
+	for _, candidate := range candidates {
+		var publishErr error
+		if r.Publisher != nil {
+			publishErr = r.Publisher.Publish(ctx, candidate)
+		}
+		if err := r.Store.Update(ctx, func(tx *repository.Tx) error {
+			event := tx.State.OutboxEvents[candidate.EventID]
+			if event == nil || (event.Status != domain.OutboxNew && event.Status != domain.OutboxFailed) {
+				return nil
+			}
+			if publishErr != nil {
+				event.Status = domain.OutboxFailed
+				event.RetryCount++
+				event.NextRetryAt = time.Now().UTC().Add(time.Duration(event.RetryCount) * time.Second)
+				event.UpdatedAt = time.Now().UTC()
+				return nil
+			}
 			event.Status = domain.OutboxSent
 			event.UpdatedAt = time.Now().UTC()
 			sent = append(sent, *event)
+			return nil
+		}); err != nil {
+			return sent, err
 		}
-		return nil
-	})
-	return sent, err
+		if publishErr != nil {
+			return sent, publishErr
+		}
+	}
+	return sent, nil
 }

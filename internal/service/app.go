@@ -3,7 +3,7 @@ package service
 import "payment-system/internal/repository"
 
 type App struct {
-	Store        *repository.Store
+	Store        repository.TransactionalStore
 	Audit        AuditService
 	Outbox       OutboxService
 	Channel      ChannelAdapter
@@ -16,7 +16,10 @@ type App struct {
 }
 
 func NewApp() *App {
-	store := repository.NewStore()
+	return NewAppWithStore(repository.NewMemoryStore(), nil)
+}
+
+func NewAppWithStore(store repository.TransactionalStore, publisher EventPublisher) *App {
 	audit := AuditService{}
 	outbox := OutboxService{}
 	channel := ChannelAdapter{}
@@ -29,7 +32,7 @@ func NewApp() *App {
 		Channel:      channel,
 		Ledger:       ledger,
 		Compensation: comp,
-		OutboxRelay:  OutboxRelay{Store: store},
+		OutboxRelay:  OutboxRelay{Store: store, Publisher: publisher},
 	}
 	app.Payment = PaymentService{
 		Store:        store,

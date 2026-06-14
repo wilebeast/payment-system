@@ -7,7 +7,12 @@ import (
 	"payment-system/internal/domain"
 )
 
-type Store struct {
+type TransactionalStore interface {
+	View(ctx context.Context, fn func(*Tx) error) error
+	Update(ctx context.Context, fn func(*Tx) error) error
+}
+
+type MemoryStore struct {
 	mu    sync.Mutex
 	state *State
 }
@@ -34,8 +39,12 @@ type Tx struct {
 	State *State
 }
 
-func NewStore() *Store {
-	return &Store{state: NewState()}
+func NewStore() *MemoryStore {
+	return NewMemoryStore()
+}
+
+func NewMemoryStore() *MemoryStore {
+	return &MemoryStore{state: NewState()}
 }
 
 func NewState() *State {
@@ -58,13 +67,13 @@ func NewState() *State {
 	}
 }
 
-func (s *Store) View(ctx context.Context, fn func(*Tx) error) error {
+func (s *MemoryStore) View(ctx context.Context, fn func(*Tx) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return fn(&Tx{State: cloneState(s.state)})
 }
 
-func (s *Store) Update(ctx context.Context, fn func(*Tx) error) error {
+func (s *MemoryStore) Update(ctx context.Context, fn func(*Tx) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	draft := cloneState(s.state)

@@ -9,7 +9,7 @@ import (
 )
 
 type CompensationService struct {
-	Store *repository.Store
+	Store repository.TransactionalStore
 	Audit AuditService
 }
 

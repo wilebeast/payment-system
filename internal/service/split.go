@@ -9,7 +9,7 @@ import (
 )
 
 type SplitService struct {
-	Store  *repository.Store
+	Store  repository.TransactionalStore
 	Outbox OutboxService
 	Audit  AuditService
 	Ledger LedgerService
@@ -42,7 +42,7 @@ func (s SplitService) CreateSplit(ctx context.Context, req CreateSplitRequest) (
 			}
 			total += line.Amount
 		}
-		if total != pay.PayAmount {
+		if total != pay.PayAmount.MinorUnits() {
 			return domain.NewError("SPLIT_AMOUNT_MISMATCH", "split total must equal payment amount")
 		}
 
@@ -62,7 +62,7 @@ func (s SplitService) CreateSplit(ctx context.Context, req CreateSplitRequest) (
 			})
 		}
 
-		ledgerEntries := []LedgerEntry{{AccountNo: "merchant_pending:" + pay.MerchantID, Direction: "DEBIT", Amount: pay.PayAmount}}
+		ledgerEntries := []LedgerEntry{{AccountNo: "merchant_pending:" + pay.MerchantID, Direction: "DEBIT", Amount: pay.PayAmount.MinorUnits()}}
 		for _, line := range req.Lines {
 			ledgerEntries = append(ledgerEntries, LedgerEntry{AccountNo: line.AccountNo, Direction: "CREDIT", Amount: line.Amount})
 		}

@@ -1,0 +1,8 @@
+-- Runtime migrations are embedded in internal/repository/postgres.go.
+-- This file documents the production tables created by AUTO_MIGRATE=true.
+--
+-- Core tables:
+-- business_order, pay_order, pay_order_state_log, refund_order,
+-- split_order, split_detail, settlement_detail, account_balance,
+-- outbox_event, pay_compensation_task, audit_event,
+-- channel_payment, channel_refund.

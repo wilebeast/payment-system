@@ -9,7 +9,7 @@ import (
 )
 
 type RefundService struct {
-	Store   *repository.Store
+	Store   repository.TransactionalStore
 	Outbox  OutboxService
 	Audit   AuditService
 	Channel ChannelAdapter
@@ -42,7 +42,15 @@ func (s RefundService) CreateRefund(ctx context.Context, req CreateRefundRequest
 		if req.Amount <= 0 {
 			return domain.NewError("INVALID_REFUND_AMOUNT", "refund amount must be positive")
 		}
-		if pay.AvailableRefundAmount < req.Amount {
+		refundAmount, err := domain.NewMoneyFromMinorUnits(req.Amount, pay.PayAmount.Currency())
+		if err != nil {
+			return err
+		}
+		availableCmp, err := pay.AvailableRefundAmount.Cmp(refundAmount)
+		if err != nil {
+			return err
+		}
+		if availableCmp < 0 {
 			return domain.NewError("OVER_REFUND", "refund amount exceeds available refundable amount")
 		}
 
@@ -51,15 +59,21 @@ func (s RefundService) CreateRefund(ctx context.Context, req CreateRefundRequest
 			RefundOrderNo:   domain.NewID("RF"),
 			PayOrderNo:      req.PayOrderNo,
 			RefundRequestNo: req.RefundRequestNo,
-			RefundAmount:    req.Amount,
+			RefundAmount:    refundAmount,
 			RefundStatus:    domain.RefundInit,
 			Reason:          req.Reason,
 			Version:         1,
 			CreatedAt:       now,
 			UpdatedAt:       now,
 		}
-		pay.AvailableRefundAmount -= req.Amount
-		pay.RefundFrozenAmount += req.Amount
+		pay.AvailableRefundAmount, err = pay.AvailableRefundAmount.Sub(refundAmount)
+		if err != nil {
+			return err
+		}
+		pay.RefundFrozenAmount, err = pay.RefundFrozenAmount.Add(refundAmount)
+		if err != nil {
+			return err
+		}
 		pay.Version++
 		pay.UpdatedAt = now
 
@@ -113,7 +127,11 @@ func (s RefundService) MarkRefundSuccess(ctx context.Context, refundOrderNo, sou
 		if pay == nil {
 			return domain.NewError("PAY_ORDER_NOT_FOUND", "pay order not found")
 		}
-		if pay.RefundFrozenAmount < refund.RefundAmount {
+		frozenCmp, err := pay.RefundFrozenAmount.Cmp(refund.RefundAmount)
+		if err != nil {
+			return err
+		}
+		if frozenCmp < 0 {
 			return domain.NewError("REFUND_FROZEN_AMOUNT_INVALID", "frozen refund amount is less than refund amount")
 		}
 		now := time.Now().UTC()
@@ -121,14 +139,20 @@ func (s RefundService) MarkRefundSuccess(ctx context.Context, refundOrderNo, sou
 		refund.SuccessAt = &now
 		refund.Version++
 		refund.UpdatedAt = now
-		pay.RefundFrozenAmount -= refund.RefundAmount
-		pay.RefundedAmount += refund.RefundAmount
+		pay.RefundFrozenAmount, err = pay.RefundFrozenAmount.Sub(refund.RefundAmount)
+		if err != nil {
+			return err
+		}
+		pay.RefundedAmount, err = pay.RefundedAmount.Add(refund.RefundAmount)
+		if err != nil {
+			return err
+		}
 		pay.Version++
 		pay.UpdatedAt = now
 
-		_, err := s.Ledger.PostDoubleEntry(tx, "REFUND_ORDER", refund.RefundOrderNo, []LedgerEntry{
-			{AccountNo: "merchant_pending:" + pay.MerchantID, Direction: "DEBIT", Amount: refund.RefundAmount},
-			{AccountNo: "user:" + pay.BusinessOrderNo, Direction: "CREDIT", Amount: refund.RefundAmount},
+		_, err = s.Ledger.PostDoubleEntry(tx, "REFUND_ORDER", refund.RefundOrderNo, []LedgerEntry{
+			{AccountNo: "merchant_pending:" + pay.MerchantID, Direction: "DEBIT", Amount: refund.RefundAmount.MinorUnits()},
+			{AccountNo: "user:" + pay.BusinessOrderNo, Direction: "CREDIT", Amount: refund.RefundAmount.MinorUnits()},
 		})
 		if err != nil {
 			return err
@@ -157,8 +181,15 @@ func (s RefundService) MarkRefundFailed(ctx context.Context, refundOrderNo, reas
 			return domain.NewError("PAY_ORDER_NOT_FOUND", "pay order not found")
 		}
 		if refund.RefundStatus != domain.RefundFailed {
-			pay.RefundFrozenAmount -= refund.RefundAmount
-			pay.AvailableRefundAmount += refund.RefundAmount
+			var err error
+			pay.RefundFrozenAmount, err = pay.RefundFrozenAmount.Sub(refund.RefundAmount)
+			if err != nil {
+				return err
+			}
+			pay.AvailableRefundAmount, err = pay.AvailableRefundAmount.Add(refund.RefundAmount)
+			if err != nil {
+				return err
+			}
 		}
 		refund.RefundStatus = domain.RefundFailed
 		refund.Version++
